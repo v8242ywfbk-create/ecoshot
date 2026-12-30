@@ -22,6 +22,7 @@ final class AppModel {
     @ObservationIgnored private var lastActivity: TimeInterval = 0
     @ObservationIgnored private var resumeListening = false
     @ObservationIgnored private var isActive = false
+    @ObservationIgnored private var isStarting = false
     @ObservationIgnored private var loop: Task<Void, Never>?
 
     private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
@@ -79,11 +80,14 @@ final class AppModel {
 
     func run(_ command: VoiceCommand) {
         lastActivity = now
+        problem = nil // sonst verdeckt ein alter Hinweis die Rückmeldung zum Befehl
         Task { await controller.handle(command, now: now) }
     }
 
     private func startListening() async {
-        guard !isListening else { return }
+        guard !isListening, !isStarting else { return }
+        isStarting = true
+        defer { isStarting = false }
         resumeListening = false
         do {
             try await listener.start()
