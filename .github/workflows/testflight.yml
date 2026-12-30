@@ -1,0 +1,55 @@
+# Baut, signiert und lädt nach TestFlight hoch. Einrichtung: docs/ios-build.md
+name: TestFlight
+on:
+  workflow_dispatch:
+  push:
+    tags: ["ios-v*"]
+permissions:
+  contents: read
+concurrency:
+  group: testflight
+jobs:
+  upload:
+    runs-on: macos-26
+    timeout-minutes: 45
+    environment: testflight
+    env:
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      APP_BUNDLE_ID: ${{ vars.APP_BUNDLE_ID }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Einrichtung prüfen
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          for name in ASC_KEY_ID ASC_ISSUER_ID APPLE_TEAM_ID APP_BUNDLE_ID ASC_KEY_P8; do
+            if [ -z "${!name}" ]; then echo "::error::$name fehlt, siehe docs/ios-build.md"; exit 1; fi
+          done
+          (umask 077; printf '%s\n' "$ASC_KEY_P8" > "$RUNNER_TEMP/asc.p8")
+      - run: swift test --package-path ios/EchoShotCore
+      - name: Archivieren
+        run: |
+          brew install --quiet xcodegen
+          xcodegen generate --spec ios/project.yml
+          # Unsigniert archivieren, erst der Export signiert. Sonst legt jeder frische Runner ein weiteres
+          # Entwicklungszertifikat an, bis Apples Obergrenze erreicht ist.
+          xcodebuild archive -quiet -project ios/EchoShot.xcodeproj -scheme EchoShot \
+            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/EchoShot.xcarchive" \
+            CODE_SIGNING_ALLOWED=NO APP_BUNDLE_ID="$APP_BUNDLE_ID" CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER"
+      - name: Signieren und hochladen
+        run: |
+          plist="$RUNNER_TEMP/export.plist"
+          plutil -create xml1 "$plist"
+          plutil -insert method -string app-store-connect "$plist"
+          plutil -insert destination -string upload "$plist"
+          plutil -insert signingStyle -string automatic "$plist"
+          plutil -insert teamID -string "$APPLE_TEAM_ID" "$plist"
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/EchoShot.xcarchive" -exportOptionsPlist "$plist" \
+            -exportPath "$RUNNER_TEMP/export" -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/asc.p8" -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+      - name: Schlüssel löschen
+        if: always()
+        run: rm -f "$RUNNER_TEMP/asc.p8"

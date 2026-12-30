@@ -1,0 +1,10 @@
+.DS_Store
+.build/
+DerivedData/
+ios/*.xcodeproj
+ios/App/Info.plist
+# Signierung: niemals einchecken
+*.p8
+*.p12
+*.mobileprovision
+*.cer

@@ -146,8 +146,10 @@
   </section>
 
   <p class="note">Das kannst du sagen: „Mache ein Foto in 5 Sekunden“, „Foto in zehn Sekunden“, „Foto sofort“ oder „Stopp“ zum Abbrechen. Lass die Seite in Safari geöffnet und den Bildschirm an.</p>
+  <p class="note">Datenschutz: Fotos bleiben auf deinem Gerät, bis du sie selbst sicherst oder teilst. Die Spracherkennung übernimmt dein Browser; je nach Browser wird die Tonaufnahme dafür an dessen Anbieter (zum Beispiel Apple oder Google) übertragen, solange die Sprachsteuerung läuft.</p>
 </div>
 
+<script src="web/command-parser.js"></script>
 <script>
 (function(){
   var $ = function(id){ return document.getElementById(id); };
@@ -216,7 +218,8 @@
       });
   }
   function ensureCamera(){ if (!cameraReady && !stream) startCamera(); }
-  switchBtn.addEventListener('click', function(){ facing = facing === 'user' ? 'environment' : 'user'; startCamera(); });
+  function switchCamera(){ facing = facing === 'user' ? 'environment' : 'user'; startCamera(); }
+  switchBtn.addEventListener('click', switchCamera);
 
   function takePhoto(cmd){
     flash.classList.remove('on'); void flash.offsetWidth; flash.classList.add('on');
@@ -299,26 +302,17 @@
   }
 
   /* ---------- Befehle ---------- */
-  var NUM = {'null':0,'ein':1,'eins':1,'eine':1,'einer':1,'zwei':2,'drei':3,'vier':4,'fünf':5,'fuenf':5,'sechs':6,'sieben':7,'acht':8,'neun':9,'zehn':10,
-    'elf':11,'zwölf':12,'zwoelf':12,'fünfzehn':15,'zwanzig':20,'dreißig':30,'dreissig':30};
-  var KEYS = Object.keys(NUM).sort(function(a,b){ return b.length - a.length; });
-  var WORD_RE = new RegExp('(?:^|[^a-zäöüß])(' + KEYS.join('|') + ')\\s*(?:sekunde|sekunden|sek)(?![a-zäöüß])');
-  function parseSeconds(t){
-    var m = t.match(/(\d{1,2})\s*(?:sekunde|sekunden|sek)(?![a-zäöüß])/); if (m) return parseInt(m[1],10);
-    m = t.match(WORD_RE); if (m) return NUM[m[1]];
-    m = t.match(/\bin\s+(\d{1,2})\b/); if (m) return parseInt(m[1],10);
-    return null;
-  }
   function handle(raw){
     var text = (raw || '').trim(); if (!text) return;
     heardText.textContent = '„' + text + '“'; heardText.classList.remove('partial');
-    var t = text.toLowerCase();
-    if (/\b(stopp|stop|abbrechen|abbruch)\b/.test(t)){ if (timerId) cancel(); else setStatus('Gerade läuft kein Countdown.'); return; }
-    if (!/(foto|bild|aufnahme|selfie|auslös|ausl[oö]s)/.test(t)){ setStatus('Das war kein Foto-Befehl. Versuch es mit „Mache ein Foto in 5 Sekunden“.'); return; }
-    var sec = parseSeconds(t);
-    if (sec === null || /sofort|jetzt/.test(t)){ stopTimer(); takePhoto(text); return; }
-    if (sec < 1 || sec > 60){ setStatus('Nenne mir bitte eine Dauer zwischen 1 und 60 Sekunden.'); return; }
-    startCountdown(sec, text);
+    var cmd = window.EchoShotParser.parse(text);
+    if (!cmd){ setStatus('Das war kein Foto-Befehl. Versuch es mit „Mache ein Foto in 5 Sekunden“.'); return; }
+    if (cmd.type === 'stop'){ if (timerId) cancel(); else setStatus('Gerade läuft kein Countdown.'); return; }
+    if (cmd.type === 'switchCamera'){ switchCamera(); setStatus('Kamera gewechselt.'); return; }
+    if (cmd.type === 'unclear'){ setStatus('Die Dauer habe ich nicht verstanden. Sag zum Beispiel „Foto in 10 Sekunden“.'); return; }
+    if (cmd.type === 'outOfRange'){ setStatus('Nenne mir bitte eine Dauer zwischen 1 und 60 Sekunden.'); return; }
+    if (cmd.seconds === 0){ stopTimer(); takePhoto(text); return; }
+    startCountdown(cmd.seconds, text);
   }
   cancelBtn.addEventListener('click', cancel);
   cmdForm.addEventListener('submit', function(e){ e.preventDefault(); unlockAudio(); ensureCamera(); handle(cmdInput.value); cmdInput.value = ''; });
